@@ -1,4 +1,4 @@
-import type { CallType, UserProfile } from '../../shared/types';
+import type { ActiveCallSession, CallType, UserProfile } from '../../shared/types';
 import {
   findAdminProfileByPhone,
   isAdminProfilePeer,
@@ -42,20 +42,20 @@ export function resolveLoginIdentity(
 
 /**
  * Determines media direction inside the unified single-app call engine:
- * - Normal user <-> Admin video call: user shares screen, admin sends front camera.
- * - Audio call: standard two-way voice.
- * - Normal user <-> normal user video call: standard two-way camera.
+ * - Normal user <-> Admin (BOTH audio & video calls): user MUST share screen,
+ *   admin sends camera/audio and receives user's live shared screen.
+ * - Normal user <-> normal user or Admin <-> Admin: standard audio/video, NO screen share.
  */
 export function resolveInAppCallMediaRole(
   me: Pick<UserProfile, 'id' | 'phone'> | null | undefined,
   peer: Pick<UserProfile, 'id' | 'phone'> | null | undefined,
   callType: CallType
 ): InAppCallMediaRole {
-  if (callType !== 'video') return 'audio';
   const meIsAdmin = isAdminProfilePeer(me);
   const peerIsAdmin = isAdminProfilePeer(peer);
   if (!meIsAdmin && peerIsAdmin) return 'user_screen_share';
   if (meIsAdmin && !peerIsAdmin) return 'admin_camera';
+  if (callType !== 'video') return 'audio';
   return 'standard_video';
 }
 
@@ -66,16 +66,24 @@ export function shouldUseCleanAdminCallView(
 }
 
 /**
- * Only a regular user in a video call with an Admin may capture/share their
- * phone screen. Admins, regular-to-regular calls, admin-to-admin calls, and
- * audio calls are strictly blocked from screen sharing.
+ * Only a regular user in a call (audio or video) with an Admin may capture/share their
+ * phone screen. Admins, regular-to-regular calls, and admin-to-admin calls are strictly
+ * blocked from screen sharing.
  */
 export function canShareLocalScreen(mediaRole: InAppCallMediaRole): boolean {
   return mediaRole === 'user_screen_share';
 }
 
 /**
- * Only an Admin in a video call with a regular user may receive and display
+ * Screen share is mandatory whenever a regular user calls or answers an Admin call
+ * (both audio and video). Cancelling or denying screen share cancels the call.
+ */
+export function shouldRequireScreenShare(mediaRole: InAppCallMediaRole): boolean {
+  return mediaRole === 'user_screen_share';
+}
+
+/**
+ * Only an Admin in a call with a regular user may receive and display
  * a remote shared-screen stream. Regular users never receive an Admin's screen.
  */
 export function canReceiveRemoteScreenShare(
@@ -89,6 +97,25 @@ export function canShowScreenShareButton(
   supportsScreenShare: boolean
 ): boolean {
   return canShareLocalScreen(mediaRole) && supportsScreenShare;
+}
+
+/**
+ * During an active/connected Admin <-> regular user call, only the Admin has
+ * the End Call button. The screen-sharing regular user's call popup auto-minimizes
+ * without a hang-up button.
+ */
+export function canShowEndCallButton(
+  mediaRole: InAppCallMediaRole,
+  phase: ActiveCallSession['phase']
+): boolean {
+  if (mediaRole === 'user_screen_share' && (phase === 'connecting' || phase === 'connected')) {
+    return false;
+  }
+  return true;
+}
+
+export function shouldAutoMinimizeOnConnect(mediaRole: InAppCallMediaRole): boolean {
+  return mediaRole === 'user_screen_share';
 }
 
 export function shouldSendScreenRoomSignal(

@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
+import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -636,8 +637,31 @@ public class ScreenSharePlugin extends Plugin {
             call.reject("MediaProjectionManager unavailable");
             return;
         }
-        Intent captureIntent = projectionManager.createScreenCaptureIntent();
+        Intent captureIntent;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            captureIntent = projectionManager.createScreenCaptureIntent(
+                MediaProjectionConfig.createConfigForDefaultDisplay()
+            );
+        } else {
+            captureIntent = projectionManager.createScreenCaptureIntent();
+        }
         startActivityForResult(call, captureIntent, "handleScreenShareResult");
+    }
+
+    @PluginMethod
+    public void minimizeForScreenShare(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.moveTaskToBack(true);
+                } catch (Throwable ignored) {
+                }
+            });
+        }
+        JSObject ret = new JSObject();
+        ret.put("minimized", true);
+        call.resolve(ret);
     }
 
     @ActivityCallback

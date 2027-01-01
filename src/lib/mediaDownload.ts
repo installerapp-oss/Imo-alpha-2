@@ -1,5 +1,7 @@
 import { isNativeAndroidCapacitor, saveNativeMediaFile } from './capacitorScreenBridge';
-import { getBackendOrigin } from './native';
+import { resolveMediaUrl } from './native';
+
+export { resolveMediaUrl };
 
 const EXT_TO_MIME: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -67,16 +69,6 @@ export function resolveMimeType(fileName: string, rawMime?: string): string {
   }
   const ext = getFileExtension(fileName);
   return (EXT_TO_MIME[ext] || 'application/octet-stream').slice(0, 128);
-}
-
-export function resolveMediaUrl(rawUrl?: string): string {
-  if (!rawUrl) return '';
-  if (/^(https?:|blob:|data:)/i.test(rawUrl)) return rawUrl;
-  if (rawUrl.startsWith('/')) {
-    const origin = getBackendOrigin();
-    return origin ? `${origin}${rawUrl}` : rawUrl;
-  }
-  return rawUrl;
 }
 
 export function isVideoAttachment(fileName?: string, mimeType?: string): boolean {

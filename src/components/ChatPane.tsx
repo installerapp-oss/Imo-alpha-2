@@ -341,7 +341,7 @@ export function ChatPane({
       onSendMessage({
         kind: isImage ? 'image' : 'file',
         text: isImage ? t.photoMessage : uploaded.fileName || file.name,
-        mediaUrl: uploaded.url,
+        mediaUrl: resolveMediaUrl(uploaded.url),
         fileName: uploaded.fileName || file.name,
         fileSize: uploaded.fileSize || file.size,
         fileMime: uploaded.fileMime || resolvedMime,
@@ -431,7 +431,7 @@ export function ChatPane({
           let finalFileMime = cleanAudioMime;
           try {
             const uploaded = await api.uploadDataUrl(dataUrl, voiceFileName);
-            mediaUrl = uploaded.url;
+            mediaUrl = resolveMediaUrl(uploaded.url);
             finalFileName = uploaded.fileName || voiceFileName;
             finalFileSize = uploaded.fileSize || blob.size;
             finalFileMime = uploaded.fileMime || cleanAudioMime;
@@ -476,7 +476,7 @@ export function ChatPane({
   return (
     <div className="flex flex-col h-full bg-[#F5F7FA] min-h-0">
       {/* Compact imo alpha Chat Header */}
-      <header className="shrink-0 h-16 px-3 sm:px-5 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+      <header className="shrink-0 min-h-16 px-3 sm:px-5 bg-white border-b border-slate-200 flex items-center justify-between gap-3 pt-safe">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -486,7 +486,13 @@ export function ChatPane({
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <Avatar name={peer.displayName} color={peer.avatarColor} size="sm" online={peer.online} />
+          <Avatar
+            name={peer.displayName}
+            color={peer.avatarColor}
+            imageUrl={peer.avatarUrl}
+            size="sm"
+            online={peer.online}
+          />
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-slate-900 truncate">
               {peer.displayName}

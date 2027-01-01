@@ -13,6 +13,7 @@ import type { CallType, Language, UserProfile } from '../../shared/types';
 import { makeRoomCode } from '../lib/api';
 import { lookupUserByPhone } from '../lib/firestoreStore';
 import { getTranslations } from '../lib/i18n';
+import { getPublicAppOrigin } from '../lib/native';
 
 interface InviteDialModalProps {
   me: UserProfile;
@@ -50,8 +51,9 @@ export function InviteDialModal({
   const testRafRef = useRef<number | null>(null);
   const testAudioCtxRef = useRef<AudioContext | null>(null);
 
-  const personalLink = `${window.location.origin}/?call=${encodeURIComponent(me.phone)}`;
-  const roomLink = `${window.location.origin}/?room=${encodeURIComponent(roomCode)}`;
+  const publicOrigin = getPublicAppOrigin();
+  const personalLink = `${publicOrigin}/?call=${encodeURIComponent(me.phone)}`;
+  const roomLink = `${publicOrigin}/?room=${encodeURIComponent(roomCode)}`;
 
   const stopTest = () => {
     if (testRafRef.current) {

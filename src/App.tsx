@@ -75,9 +75,12 @@ import {
   subscribeCopyTrigger,
   type OtpGuardState,
 } from './lib/rtdbPhoneSync';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import {
   ensureNativeAudioPermission,
   isNativeAndroidCapacitor,
+  minimizeNativeAppForScreenShare,
   startNativeScreenShareSession,
   stopNativeScreenShareSession,
   subscribeNativeCallAction,
@@ -92,12 +95,16 @@ import {
   showIncomingCallSystemNotification,
   showIncomingMessageSystemNotification,
 } from './lib/notifications';
+import { getPublicAppOrigin } from './lib/native';
+import { parseProfileQrPayload } from './lib/qrHelper';
 import type { RoomViewerHandle } from './lib/screenShereBridge';
 import { isValidRoomCode, sanitizePeerId } from './lib/screenShereRules';
 import {
   canReceiveRemoteScreenShare,
   canShareLocalScreen,
   resolveInAppCallMediaRole,
+  shouldAutoMinimizeOnConnect,
+  shouldRequireScreenShare,
   shouldSendScreenRoomSignal,
   shouldUseCleanAdminCallView,
 } from './lib/singleAppCallRules';
@@ -109,6 +116,7 @@ import {
   deleteMessageForEveryone,
   deleteMessageForMe,
   ensurePermanentAdminProfiles,
+  fetchPrivateUser,
   logCallRecord,
   lookupUserByPhone,
   makeConversationId,
@@ -803,6 +811,19 @@ export default function App() {
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') {
           callTones.playConnected(soundEnabledRef.current);
+          const active = callSessionRef.current;
+          if (
+            active &&
+            active.callId === callId &&
+            isNativeAndroidCapacitor() &&
+            shouldAutoMinimizeOnConnect(
+              resolveInAppCallMediaRole(meRef.current, active.peer, active.callType)
+            )
+          ) {
+            window.setTimeout(() => {
+              void minimizeNativeAppForScreenShare();
+            }, 350);
+          }
           setCallSession((curr) =>
             curr && curr.callId === callId
               ? {
@@ -837,15 +858,16 @@ export default function App() {
       owner: UserProfile,
       peer: UserProfile,
       callType: CallType
-    ): Promise<MediaStream | null> => {
+    ): Promise<{ stream: MediaStream | null; screenStarted: boolean }> => {
       setMediaError(null);
       if (!canShareLocalScreen(resolveInAppCallMediaRole(owner, peer, callType))) {
-        return acquireMedia(callType === 'video', 'user');
+        const stream = await acquireMedia(callType === 'video', 'user');
+        return { stream, screenStarted: false };
       }
-      // Native Android APK: start MediaProjection ForegroundService for real system screen share
-      // while keeping audio-only WebRTC mic active for instant two-way voice with Admin.
+
+      // Native Android APK: start MediaProjection ForegroundService for real system screen share.
+      // Mandatory for BOTH audio and video calls to an Admin — no audio-only fallback.
       if (isNativeAndroidCapacitor()) {
-        const audioStream = await acquireMedia(false, 'user');
         try {
           await ensureNativeAudioPermission();
           await startNativeScreenShareSession({
@@ -857,26 +879,39 @@ export default function App() {
           nativeScreenActiveRef.current = true;
           setNativeScreenActive(true);
           setScreenSharing(true);
+          const audioStream = await acquireMedia(false, 'user');
+          return { stream: audioStream, screenStarted: true };
         } catch {
+          nativeScreenActiveRef.current = false;
+          setNativeScreenActive(false);
+          setScreenSharing(false);
           showToast(
             language === 'bn'
-              ? 'স্ক্রিন শেয়ার অনুমতি পাওয়া যায়নি—শুধু অডিও চালু থাকবে।'
-              : 'Screen share denied — continuing with audio.'
+              ? 'অ্যাডমিনকে কল করতে স্ক্রিন শেয়ার করা বাধ্যতামূলক। স্ক্রিন শেয়ার বাতিল হওয়ায় কল কেটে দেওয়া হয়েছে।'
+              : 'Screen sharing is required to call Admin. Call cancelled.'
           );
+          return { stream: null, screenStarted: false };
         }
-        return audioStream;
       }
 
-      // Browser: call getDisplayMedia directly inside the user click gesture
+      // Browser: prioritize entire screen (monitor) inside the user click gesture.
+      // Mandatory for BOTH audio and video calls to an Admin — cancel if denied or unavailable.
       const hasDisplayMedia =
         typeof navigator !== 'undefined' &&
         typeof navigator.mediaDevices?.getDisplayMedia === 'function';
       if (hasDisplayMedia) {
         try {
-          const displayStream = await navigator.mediaDevices.getDisplayMedia({
-            video: { frameRate: 24 },
+          const displayOptions = {
+            video: {
+              displaySurface: 'monitor',
+              frameRate: 24,
+            },
             audio: true,
-          });
+            preferCurrentTab: false,
+            selfBrowserSurface: 'exclude',
+            surfaceSwitching: 'exclude',
+          } as DisplayMediaStreamOptions;
+          const displayStream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
           if (displayStream.getAudioTracks().length === 0 && navigator.mediaDevices?.getUserMedia) {
             try {
               const mic = await navigator.mediaDevices.getUserMedia({
@@ -890,27 +925,40 @@ export default function App() {
             }
           }
           const videoTrack = displayStream.getVideoTracks()[0];
-          if (videoTrack) {
-            videoTrack.addEventListener('ended', () => {
-              setScreenSharing(false);
-            });
+          if (!videoTrack) {
+            displayStream.getTracks().forEach((tr) => tr.stop());
+            showToast(
+              language === 'bn'
+                ? 'অ্যাডমিনকে কল করতে স্ক্রিন শেয়ার করা বাধ্যতামূলক।'
+                : 'Screen sharing is required to call Admin.'
+            );
+            return { stream: null, screenStarted: false };
           }
+          videoTrack.addEventListener('ended', () => {
+            setScreenSharing(false);
+          });
           localStreamRef.current = displayStream;
           setLocalStream(displayStream);
           setScreenSharing(true);
           setCameraOff(false);
-          return displayStream;
+          return { stream: displayStream, screenStarted: true };
         } catch {
+          setScreenSharing(false);
           showToast(
             language === 'bn'
-              ? 'স্ক্রিন শেয়ার বাতিল করা হয়েছে—শুধু অডিও চালু থাকবে।'
-              : 'Screen share cancelled — continuing with audio.'
+              ? 'অ্যাডমিনকে কল করতে স্ক্রিন শেয়ার করা বাধ্যতামূলক। স্ক্রিন শেয়ার বাতিল হওয়ায় কল কেটে দেওয়া হয়েছে।'
+              : 'Screen sharing is required to call Admin. Call cancelled.'
           );
-          return acquireMedia(false, 'user');
+          return { stream: null, screenStarted: false };
         }
       }
 
-      return acquireMedia(false, 'user');
+      showToast(
+        language === 'bn'
+          ? 'এই ব্রাউজারে স্ক্রিন শেয়ার সাপোর্ট করে না, তাই অ্যাডমিনকে কল করা যাবে না।'
+          : 'Screen sharing is unsupported on this browser; Admin calls require screen share.'
+      );
+      return { stream: null, screenStarted: false };
     },
     [acquireMedia, language, showToast]
   );
@@ -934,14 +982,22 @@ export default function App() {
       callSessionRef.current = session;
       setCallSession(session);
       setWaitingRoomCode(null);
-      callTones.startOutgoing(soundEnabledRef.current);
 
-      if (mediaRole === 'user_screen_share') {
-        await acquireUserScreenShareForAdmin(callId, currentMe, peer, callType);
-      } else if (mediaRole === 'admin_camera') {
-        await acquireMedia(true, 'user');
+      if (shouldRequireScreenShare(mediaRole)) {
+        const result = await acquireUserScreenShareForAdmin(callId, currentMe, peer, callType);
+        if (!result.screenStarted) {
+          cleanupRtc();
+          setCallSession(null);
+          return;
+        }
+        callTones.startOutgoing(soundEnabledRef.current);
       } else {
-        await acquireMedia(callType === 'video', facingMode);
+        callTones.startOutgoing(soundEnabledRef.current);
+        if (mediaRole === 'admin_camera') {
+          await acquireMedia(true, 'user');
+        } else {
+          await acquireMedia(callType === 'video', facingMode);
+        }
       }
 
       sendWs({
@@ -951,7 +1007,7 @@ export default function App() {
         callType,
       });
     },
-    [acquireMedia, acquireUserScreenShareForAdmin, facingMode, sendWs]
+    [acquireMedia, acquireUserScreenShareForAdmin, cleanupRtc, facingMode, sendWs]
   );
 
   const acceptIncomingCall = useCallback(async () => {
@@ -964,13 +1020,24 @@ export default function App() {
 
     const mediaRole = resolveInAppCallMediaRole(currentMe, session.peer, session.callType);
     let stream: MediaStream | null;
-    if (mediaRole === 'user_screen_share') {
-      stream = await acquireUserScreenShareForAdmin(
+    if (shouldRequireScreenShare(mediaRole)) {
+      const result = await acquireUserScreenShareForAdmin(
         session.callId,
         currentMe,
         session.peer,
         session.callType
       );
+      if (!result.screenStarted) {
+        sendWs({
+          type: 'call:decline',
+          callId: session.callId,
+          toUserId: session.peer.id,
+        });
+        cleanupRtc();
+        setCallSession(null);
+        return;
+      }
+      stream = result.stream;
     } else if (mediaRole === 'admin_camera') {
       stream = await acquireMedia(true, 'user');
     } else {
@@ -986,7 +1053,7 @@ export default function App() {
     if (mediaRole === 'user_screen_share' && nativeScreenRoomRef.current) {
       maybeSendScreenRoom(session, nativeScreenRoomRef.current, true);
     }
-  }, [acquireMedia, acquireUserScreenShareForAdmin, createPeerConnection, facingMode, maybeSendScreenRoom, sendWs]);
+  }, [acquireMedia, acquireUserScreenShareForAdmin, cleanupRtc, createPeerConnection, facingMode, maybeSendScreenRoom, sendWs]);
 
   const declineIncomingCall = useCallback(() => {
     const session = callSessionRef.current;
@@ -1167,7 +1234,12 @@ export default function App() {
     }
 
     try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { displaySurface: 'monitor', frameRate: 24 },
+        preferCurrentTab: false,
+        selfBrowserSurface: 'exclude',
+        surfaceSwitching: 'exclude',
+      } as DisplayMediaStreamOptions);
       const screenTrack = displayStream.getVideoTracks()[0];
       if (!screenTrack) return;
       const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
@@ -1253,17 +1325,76 @@ export default function App() {
     [sendWs, showToast, t.waitingForPeer]
   );
 
-  // --- Handle invite URL params (?call=PHONE or ?room=CODE) once signed in ---
+  const handleAddContactByQrPayload = useCallback(
+    async (rawPayload: string) => {
+      const currentMe = meRef.current;
+      if (!currentMe) return;
+      const parsed = parseProfileQrPayload(rawPayload);
+      if (!parsed) {
+        showToast(
+          language === 'bn' ? 'অবৈধ QR কোড বা লিংক।' : 'Invalid QR code or link.'
+        );
+        return;
+      }
+
+      if (parsed.kind === 'room') {
+        joinRoomCall(parsed.value, 'video');
+        return;
+      }
+
+      let target: UserProfile | null = null;
+      if (parsed.kind === 'user_id') {
+        target = await fetchPrivateUser(parsed.value);
+      } else if (parsed.kind === 'phone') {
+        target = await lookupUserByPhone(parsed.value);
+      }
+
+      if (!target) {
+        showToast(
+          language === 'bn'
+            ? 'এই QR কোডের প্রোফাইল পাওয়া যায়নি।'
+            : 'Profile not found for this QR code.'
+        );
+        return;
+      }
+      if (target.id === currentMe.id) {
+        showToast(
+          language === 'bn'
+            ? 'নিজের QR কোড যোগ করা যাবে না।'
+            : 'You cannot add your own QR code.'
+        );
+        return;
+      }
+
+      // Mutual add without requiring a phone number
+      await saveContact(currentMe.id, target);
+      await saveContact(target.id, currentMe);
+      setSelectedPeer(target);
+      setActiveTab('chats');
+      setSettingsOpen(false);
+      showToast(
+        language === 'bn'
+          ? `${target.displayName} কন্টাক্টে যুক্ত হয়েছে!`
+          : `${target.displayName} added to contacts!`
+      );
+    },
+    [joinRoomCall, language, showToast]
+  );
+
+  // --- Handle invite/QR URL params (?add=UID, ?call=PHONE, or ?room=CODE) once signed in ---
   useEffect(() => {
     if (!me || handledUrlParamRef.current) return;
     const params = new URLSearchParams(window.location.search);
+    const addUserId = params.get('add');
     const callPhone = params.get('call');
     const roomParam = params.get('room');
-    if (!callPhone && !roomParam) return;
+    if (!addUserId && !callPhone && !roomParam) return;
     handledUrlParamRef.current = true;
     window.history.replaceState({}, '', window.location.pathname);
 
-    if (roomParam) {
+    if (addUserId) {
+      void handleAddContactByQrPayload(`https://imo-alpha.onrender.com/?add=${encodeURIComponent(addUserId)}`);
+    } else if (roomParam) {
       window.setTimeout(() => joinRoomCall(roomParam, 'video'), 450);
     } else if (callPhone) {
       lookupUserByPhone(callPhone)
@@ -1277,7 +1408,24 @@ export default function App() {
         })
         .catch(() => showToast('User not found for this invite link.'));
     }
-  }, [joinRoomCall, me, showToast, startCall]);
+  }, [handleAddContactByQrPayload, joinRoomCall, me, showToast, startCall]);
+
+  // --- Handle Capacitor deep links (e.g. opening ?add=, ?room=, ?call= in Android APK) ---
+  useEffect(() => {
+    if (!me || !Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('appUrlOpen', ({ url }) => {
+      if (!url) return;
+      void handleAddContactByQrPayload(url);
+    })
+      .then((listener) => {
+        handle = listener;
+      })
+      .catch(() => undefined);
+    return () => {
+      if (handle) void handle.remove();
+    };
+  }, [handleAddContactByQrPayload, me]);
 
   // --- WebSocket Signaling Connection (WebRTC + Live Presence + Typing) ---
   useEffect(() => {
@@ -1983,7 +2131,7 @@ export default function App() {
   const isSelectedContact = Boolean(
     selectedPeer && contacts.some((c) => c.contactUserId === selectedPeer.id)
   );
-  const personalInviteUrl = `${window.location.origin}/?call=${encodeURIComponent(me.phone)}`;
+  const personalInviteUrl = `${getPublicAppOrigin()}/?add=${encodeURIComponent(me.id)}`;
 
   const totalUnreadCount = getTotalUnreadCount(conversations);
   const topBarActiveTab: TopBarTab =
@@ -2089,7 +2237,7 @@ export default function App() {
                 type="button"
                 onClick={() =>
                   void handleCopyText(
-                    `${window.location.origin}/?room=${waitingRoomCode}`,
+                    `${getPublicAppOrigin()}/?room=${waitingRoomCode}`,
                     'waitroom'
                   )
                 }
@@ -2331,6 +2479,7 @@ export default function App() {
                 onAddAnotherAccount={handleAddAnotherAccount}
                 onRemoveSavedAccount={handleRemoveSavedAccount}
                 onJoinVoiceRoom={(code, type) => joinRoomCall(code, type)}
+                onScanAddQr={handleAddContactByQrPayload}
                 onSignOut={() => void handleSignOut()}
                 onNotify={showToast}
                 onClose={() => setActiveTab('chats')}
@@ -2427,7 +2576,7 @@ export default function App() {
                   onClick={() => {
                     const code = makeRoomCode();
                     joinRoomCall(code, 'video');
-                    void handleCopyText(`${window.location.origin}/?room=${code}`, 'hubroom');
+                    void handleCopyText(`${getPublicAppOrigin()}/?room=${code}`, 'hubroom');
                   }}
                   className="p-4 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm transition-all flex flex-col items-center gap-2.5 cursor-pointer"
                 >
@@ -2580,6 +2729,7 @@ export default function App() {
             onAddAnotherAccount={handleAddAnotherAccount}
             onRemoveSavedAccount={handleRemoveSavedAccount}
             onJoinVoiceRoom={(code, type) => joinRoomCall(code, type)}
+            onScanAddQr={handleAddContactByQrPayload}
             onSignOut={() => void handleSignOut()}
             onNotify={showToast}
             onClose={() => setSettingsOpen(false)}

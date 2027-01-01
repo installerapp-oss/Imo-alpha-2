@@ -12,7 +12,10 @@ import {
 } from 'lucide-react';
 import type { Language, UserProfile } from '../../shared/types';
 import { saveUserQrToken } from '../lib/firestoreStore';
+import { getPublicAppOrigin } from '../lib/native';
+import { buildProfileQrAddUrl } from '../lib/qrHelper';
 import { Avatar } from './Avatar';
+import { QrScannerModal } from './QrScannerModal';
 
 interface MyQrCodeScreenProps {
   open: boolean;
@@ -22,6 +25,7 @@ interface MyQrCodeScreenProps {
   isDemoPreview?: boolean;
   onClose: () => void;
   onOpenLiveQr: () => void;
+  onScanAddQr?: (rawPayload: string) => void | Promise<void>;
   onNotify: (message: string) => void;
 }
 
@@ -43,6 +47,7 @@ export function MyQrCodeScreen({
   isDemoPreview = false,
   onClose,
   onOpenLiveQr,
+  onScanAddQr,
   onNotify,
 }: MyQrCodeScreenProps) {
   const bn = language === 'bn';
@@ -52,9 +57,10 @@ export function MyQrCodeScreen({
   const [tempExpiresAt, setTempExpiresAt] = useState<number>(0);
   const [remainingSec, setRemainingSec] = useState(0);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const activeToken = tempMode && tempToken ? tempToken : permanentToken;
-  const qrLink = `${window.location.origin}/?call=${encodeURIComponent(me.phone)}&qr=${encodeURIComponent(activeToken)}`;
+  const qrLink = buildProfileQrAddUrl(getPublicAppOrigin(), me.id, activeToken);
 
   useEffect(() => {
     if (!open) return;
@@ -178,7 +184,7 @@ export function MyQrCodeScreen({
     >
       {/* Top Bar */}
       <header
-        className={`shrink-0 h-[56px] px-2 flex items-center justify-between pt-safe ${
+        className={`shrink-0 min-h-[56px] px-2 flex items-center justify-between pt-safe ${
           dark ? 'bg-[#12161A]' : 'bg-[#F5F7FA]'
         }`}
       >
@@ -198,9 +204,15 @@ export function MyQrCodeScreen({
 
         <button
           type="button"
-          onClick={onOpenLiveQr}
-          aria-label={bn ? 'লাইভ QR / স্ক্যান' : 'Scan / Live QR'}
-          title={bn ? 'লাইভ QR / স্ক্যান' : 'Scan / Live QR'}
+          onClick={() => {
+            if (onScanAddQr) {
+              setScannerOpen(true);
+            } else {
+              onOpenLiveQr();
+            }
+          }}
+          aria-label={bn ? 'QR স্ক্যান করুন' : 'Scan QR'}
+          title={bn ? 'QR স্ক্যান করুন' : 'Scan QR'}
           className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer ${
             dark ? 'hover:bg-white/10' : 'hover:bg-slate-200/70'
           }`}
@@ -321,6 +333,19 @@ export function MyQrCodeScreen({
           ))}
         </div>
       </footer>
+
+      {onScanAddQr && (
+        <QrScannerModal
+          open={scannerOpen}
+          language={language}
+          dark={dark}
+          onDetected={(raw) => {
+            void onScanAddQr(raw);
+            onClose();
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
+      )}
     </div>
   );
 }

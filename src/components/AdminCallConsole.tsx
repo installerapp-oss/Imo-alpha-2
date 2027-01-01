@@ -24,6 +24,7 @@ import {
 } from '../lib/screenShereBridge';
 import { generatePeerId, isValidRoomCode } from '../lib/screenShereRules';
 import { formatDuration } from '../lib/api';
+import { getPublicAppOrigin } from '../lib/native';
 import { ImoAlphaLogo } from './ImoAlphaLogo';
 
 type ConsolePhase = 'lobby' | 'acquiring' | 'ringing' | 'connecting' | 'live';
@@ -467,7 +468,7 @@ export function AdminCallConsole() {
   };
 
   const handleCopyDeviceLink = async (deviceId: string) => {
-    const url = `${window.location.origin}/?admin-call=1&deviceId=${encodeURIComponent(deviceId)}`;
+    const url = `${getPublicAppOrigin()}/?admin-call=1&deviceId=${encodeURIComponent(deviceId)}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(deviceId);

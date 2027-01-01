@@ -84,6 +84,7 @@ import {
   PROFILE_BACKGROUNDS,
   SUPPORTED_LANGUAGES,
 } from '../lib/profileHelpers';
+import { getPublicAppOrigin, getReleaseApkUrl } from '../lib/native';
 import { Avatar } from './Avatar';
 
 export interface ThemeTokens {
@@ -2011,7 +2012,7 @@ export function ContactCardScreen({
   onShareLink: (target: 'whatsapp' | 'facebook' | 'native') => void;
 }) {
   const imoId = formatImoId(me.id, me.imoId);
-  const url = `${window.location.origin}/?call=${encodeURIComponent(me.phone)}`;
+  const url = `${getPublicAppOrigin()}/?add=${encodeURIComponent(me.id)}`;
 
   return (
     <div className="p-4 flex flex-col gap-5 min-h-full">
@@ -2097,8 +2098,11 @@ export function ShareImoSheet({
   onClose: () => void;
   onCopy: (text: string, label: string) => void;
 }) {
-  const shareText = encodeURIComponent(`Join me on imo alpha for free calls & chats: ${inviteUrl}`);
-  const encodedUrl = encodeURIComponent(inviteUrl);
+  const apkUrl = inviteUrl || getReleaseApkUrl();
+  const shareText = encodeURIComponent(
+    `Download imo alpha Android APK (free HD audio/video calls & chat): ${apkUrl}`
+  );
+  const encodedUrl = encodeURIComponent(apkUrl);
 
   const actions = [
     {
@@ -2123,26 +2127,48 @@ export function ShareImoSheet({
       label: 'Email',
       color: 'bg-rose-500 text-white',
       icon: <Mail className="w-5 h-5" />,
-      href: `mailto:?subject=Join%20imo%20alpha&body=${shareText}`,
+      href: `mailto:?subject=Download%20imo%20alpha%20APK&body=${shareText}`,
     },
   ];
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/50 flex items-end justify-center" onClick={onClose}>
       <div
-        className={`w-full sm:max-w-md rounded-t-3xl p-5 space-y-4 ${tokens.bgCard}`}
+        className={`w-full sm:max-w-md rounded-t-3xl p-5 pb-safe space-y-4 ${tokens.bgCard}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1 rounded-full bg-slate-400/50 mx-auto" />
         <h3 className="text-base font-bold">Share imo</h3>
 
+        {/* imo alpha Launcher Icon Preview Card with direct release.apk link */}
+        <a
+          href={apkUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`w-full p-3.5 rounded-2xl border ${tokens.borderSub} flex items-center gap-3.5 text-left transition-colors ${tokens.rowHover}`}
+        >
+          <img
+            src="/pwa-192x192.png"
+            alt="imo alpha launcher icon"
+            className="w-14 h-14 rounded-2xl object-cover shadow-sm shrink-0 border border-slate-200/80"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold truncate">imo alpha — Official APK</p>
+            <p className={`text-[11px] truncate ${tokens.textMuted}`}>
+              Direct GitHub Release Download · release.apk
+            </p>
+            <p className="text-[11px] font-mono text-[#1E96FC] truncate mt-0.5">{apkUrl}</p>
+          </div>
+          <Download className="w-4 h-4 text-[#1E96FC] shrink-0" />
+        </a>
+
         <button
           type="button"
-          onClick={() => onCopy(inviteUrl, 'Download / Invite link')}
-          className={`w-full px-4 py-3 rounded-xl border ${tokens.borderSub} flex items-center gap-3 text-left text-xs font-medium cursor-pointer ${tokens.rowHover}`}
+          onClick={() => onCopy(apkUrl, 'release.apk link')}
+          className={`w-full px-4 py-2.5 rounded-xl border ${tokens.borderSub} flex items-center gap-3 text-left text-xs font-medium cursor-pointer ${tokens.rowHover}`}
         >
           <UserPlus className="w-4 h-4 text-[#1E96FC] shrink-0" />
-          <span className="flex-1">How to Download the Free Official imo App</span>
+          <span className="flex-1">Copy direct release.apk download link</span>
           <ChevronRight className={`w-4 h-4 ${tokens.textMuted}`} />
         </button>
 
@@ -2168,18 +2194,22 @@ export function ShareImoSheet({
           onClick={async () => {
             if (navigator.share) {
               try {
-                await navigator.share({ title: 'imo alpha', url: inviteUrl });
+                await navigator.share({
+                  title: 'imo alpha — Official Android APK',
+                  text: `Download imo alpha APK: ${apkUrl}`,
+                  url: apkUrl,
+                });
                 return;
               } catch {
                 // fallback
               }
             }
-            onCopy(inviteUrl, 'Share link');
+            onCopy(apkUrl, 'release.apk link');
           }}
           className="w-full min-h-[42px] rounded-xl bg-[#1E96FC] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <Share2 className="w-4 h-4" />
-          <span>Copy / Share Link</span>
+          <span>Copy / Share APK Link</span>
         </button>
       </div>
     </div>

@@ -59,6 +59,7 @@ interface ScreenSharePlugin {
     ownerName?: string;
   }): Promise<{ started: boolean }>;
   stopScreenShare(): Promise<{ stopped: boolean }>;
+  minimizeForScreenShare(): Promise<{ minimized: boolean }>;
   playRingtone(): Promise<void>;
   stopRingtone(options?: { callId?: string }): Promise<void>;
   addListener(
@@ -127,6 +128,11 @@ export async function startNativeScreenShareSession(options: {
 export async function stopNativeScreenShareSession(): Promise<void> {
   if (!isNativeAndroidCapacitor()) return;
   await ScreenShare.stopScreenShare().catch(() => undefined);
+}
+
+export async function minimizeNativeAppForScreenShare(): Promise<void> {
+  if (!isNativeAndroidCapacitor()) return;
+  await ScreenShare.minimizeForScreenShare().catch(() => undefined);
 }
 
 export async function setNativeMicMuted(muted: boolean): Promise<boolean> {

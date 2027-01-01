@@ -8,9 +8,15 @@ import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Rational;
+import android.view.View;
 import android.view.WindowManager;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -80,6 +86,29 @@ public class MainActivity extends BridgeActivity {
         handleLockScreenCallIntent(getIntent());
         registerPlugin(ScreenSharePlugin.class);
         super.onCreate(savedInstanceState);
+
+        try {
+            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+            WindowInsetsControllerCompat controller =
+                new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+            controller.setAppearanceLightStatusBars(true);
+            controller.setAppearanceLightNavigationBars(true);
+            View contentView = findViewById(android.R.id.content);
+            if (contentView != null) {
+                contentView.setBackgroundColor(0xFFFFFFFF);
+                ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
+                    Insets insets = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()
+                    );
+                    Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                    int bottom = Math.max(insets.bottom, imeInsets.bottom);
+                    view.setPadding(insets.left, insets.top, insets.right, bottom);
+                    return WindowInsetsCompat.CONSUMED;
+                });
+            }
+        } catch (Throwable ignored) {
+        }
 
         try {
             if (this.bridge != null && this.bridge.getWebView() != null) {

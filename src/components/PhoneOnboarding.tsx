@@ -433,7 +433,7 @@ export function PhoneOnboarding({
   if (step === 'otp') {
     return (
       <div className="min-h-[100dvh] w-full bg-[#181A1C] text-white flex flex-col justify-between">
-        <header className="h-14 px-5 flex items-center justify-between border-b border-white/[0.06]">
+        <header className="min-h-14 px-5 flex items-center justify-between border-b border-white/[0.06] pt-safe">
           <h1 className="text-[19px] font-medium tracking-tight text-white">
             {language === 'bn' ? 'কোড লিখুন' : 'Enter code'}
           </h1>
@@ -705,7 +705,7 @@ export function PhoneOnboarding({
         </div>
       </aside>
 
-      <main className="flex-1 lg:col-span-6 xl:col-span-5 flex flex-col justify-between px-6 sm:px-10 lg:px-14 py-6 sm:py-10 max-w-lg lg:max-w-none w-full mx-auto">
+      <main className="flex-1 lg:col-span-6 xl:col-span-5 flex flex-col justify-between px-6 sm:px-10 lg:px-14 pt-safe pb-safe sm:py-10 max-w-lg lg:max-w-none w-full mx-auto">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 lg:invisible">
             <ImoAlphaLogo size={38} withFrame />
@@ -768,26 +768,6 @@ export function PhoneOnboarding({
               </span>
               <span className="text-[15px] font-normal text-slate-600">{t.syncContacts}</span>
             </button>
-
-            <div className="mt-8 text-left flex items-center gap-2 border-b border-slate-200 focus-within:border-[#3AA9F4] transition-colors">
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder={t.yourNamePlaceholder}
-                maxLength={48}
-                className="flex-1 min-w-0 py-2.5 px-1 text-[16px] text-slate-900 placeholder:text-slate-400 focus:outline-none bg-transparent"
-              />
-              <button
-                type="button"
-                onClick={() => setQrOpen(true)}
-                className="w-9 h-9 rounded-full hover:bg-sky-50 text-[#2563EB] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                aria-label={language === 'bn' ? 'লাইভ QR কোড' : 'Live QR Code'}
-                title={language === 'bn' ? 'লাইভ QR কোড' : 'Live QR Code'}
-              >
-                <QrCode className="w-[19px] h-[19px]" />
-              </button>
-            </div>
           </div>
 
           <div className="mt-12 max-w-md mx-auto w-full relative">

@@ -18,7 +18,9 @@ import { formatDuration } from '../lib/api';
 import { getTranslations } from '../lib/i18n';
 import {
   buildAdminIncomingScreenLabel,
+  canShowEndCallButton,
   canShowScreenShareButton,
+  shouldAutoMinimizeOnConnect,
 } from '../lib/singleAppCallRules';
 import { Avatar } from './Avatar';
 
@@ -78,6 +80,16 @@ export function CallOverlay({
   const [remoteSpeaking, setRemoteSpeaking] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hidePip, setHidePip] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+
+  const mediaRole = isUserScreenShareMode
+    ? 'user_screen_share'
+    : isAdminCallView
+      ? 'admin_camera'
+      : session.callType === 'video'
+        ? 'standard_video'
+        : 'audio';
+  const showEndCallButton = canShowEndCallButton(mediaRole, session.phase);
 
   const isVideo = session.callType === 'video';
   const hasRemoteScreenVideo = Boolean(
@@ -87,7 +99,7 @@ export function CallOverlay({
     Boolean(remoteStream?.getVideoTracks().some((tr) => tr.enabled && tr.readyState === 'live')) &&
     !session.remoteCameraOff;
 
-  // Admin view prefers the dedicated native MediaProjection screen stream when present
+  // Admin view prefers the dedicated native MediaProjection screen stream (audio & video calls)
   const effectiveRemoteVideoStream =
     isAdminCallView && hasRemoteScreenVideo ? remoteScreenStream : remoteStream;
   const hasRemoteVideo = isAdminCallView
@@ -97,6 +109,15 @@ export function CallOverlay({
   const hasLocalVideo = Boolean(
     localStream?.getVideoTracks().some((tr) => tr.readyState === 'live')
   );
+
+  // Auto-minimize the screen-sharing regular user's call popup once the call connects
+  useEffect(() => {
+    if (shouldAutoMinimizeOnConnect(mediaRole) && session.phase === 'connected') {
+      setMinimized(true);
+    } else if (session.phase === 'ended' || session.phase === 'incoming') {
+      setMinimized(false);
+    }
+  }, [mediaRole, session.phase, session.callId]);
 
   // Bind remote video stream
   useEffect(() => {
@@ -222,7 +243,55 @@ export function CallOverlay({
     Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
 
   const showCleanRemoteScreen =
-    isAdminCallView && isVideo && session.phase === 'connected' && hasRemoteVideo;
+    isAdminCallView && session.phase === 'connected' && hasRemoteVideo;
+
+  const showRemoteVideoLayer =
+    (isVideo || (isAdminCallView && hasRemoteScreenVideo)) &&
+    (session.phase === 'connected' || session.phase === 'connecting') &&
+    hasRemoteVideo;
+
+  if (minimized && session.phase === 'connected') {
+    return (
+      <div className="fixed top-3 left-3 right-3 sm:left-auto sm:right-5 sm:w-auto z-[70] pt-safe pointer-events-none flex justify-center sm:justify-end">
+        <audio ref={remoteAudioRef} autoPlay playsInline />
+        <div className="pointer-events-auto inline-flex items-center gap-2.5 pl-2.5 pr-2 py-1.5 rounded-full bg-slate-900/95 text-white shadow-xl border border-white/15">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+          <div className="min-w-0 leading-tight">
+            <p className="text-xs font-semibold truncate max-w-[130px]">{session.peer.displayName}</p>
+            <p className="text-[10.5px] font-mono tabular-nums text-sky-200">{statusLabel}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? t.unmute : t.mute}
+            className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
+              muted ? 'bg-white text-slate-900' : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+          >
+            {muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMinimized(false)}
+            aria-label={language === 'bn' ? 'বড় করুন' : 'Expand call'}
+            className="w-8 h-8 rounded-full bg-sky-600 hover:bg-sky-500 text-white flex items-center justify-center cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+          {showEndCallButton && (
+            <button
+              type="button"
+              onClick={onEnd}
+              aria-label={t.endCall}
+              className="w-8 h-8 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -233,7 +302,7 @@ export function CallOverlay({
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
       {/* Background layer */}
-      {isVideo && (session.phase === 'connected' || session.phase === 'connecting') && hasRemoteVideo ? (
+      {showRemoteVideoLayer ? (
         <video
           ref={remoteVideoRef}
           autoPlay
@@ -258,8 +327,8 @@ export function CallOverlay({
       )}
       <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/75 via-black/35 to-transparent pointer-events-none" />
 
-      {/* Top Bar — minimal & ultra-clean on Admin live shared-screen view (no name/phone/ID pill!) */}
-      <header className="relative z-10 px-4 sm:px-6 pt-5 sm:pt-6 flex items-center justify-between gap-3">
+      {/* Top Bar — minimal & ultra-clean on Admin live shared-screen view */}
+      <header className="relative z-10 px-4 sm:px-6 pt-safe mt-3 sm:mt-4 flex items-center justify-between gap-3">
         {showCleanRemoteScreen ? (
           <div className="inline-flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
@@ -299,6 +368,16 @@ export function CallOverlay({
               <span className="hidden sm:inline">{t.remoteCameraOff}</span>
             </span>
           )}
+          {isUserScreenShareMode && session.phase === 'connected' && (
+            <button
+              type="button"
+              onClick={() => setMinimized(true)}
+              aria-label={language === 'bn' ? 'মিনিমাইজ করুন' : 'Minimize'}
+              className="w-9 h-9 rounded-full bg-black/60 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
+          )}
           {showCleanRemoteScreen && (
             <button
               type="button"
@@ -313,7 +392,7 @@ export function CallOverlay({
       </header>
 
       {/* Center Avatar / Status when not showing full-bleed remote video */}
-      {(!isVideo || (session.phase !== 'connected' && session.phase !== 'connecting') || !hasRemoteVideo) && (
+      {!showRemoteVideoLayer && (
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center">
           <div className="relative flex items-center justify-center">
             {(session.phase === 'incoming' ||
@@ -351,7 +430,7 @@ export function CallOverlay({
           >
             {statusLabel}
           </p>
-          {isAdminCallView && isVideo && session.phase === 'connected' && !hasRemoteVideo && (
+          {isAdminCallView && session.phase === 'connected' && !hasRemoteVideo && (
             <p className="mt-2 text-xs text-sky-200/80">
               {buildAdminIncomingScreenLabel(hasRemoteVideo, language)}
             </p>
@@ -423,7 +502,7 @@ export function CallOverlay({
       )}
 
       {/* Bottom Controls */}
-      <footer className="relative z-20 px-5 sm:px-8 pb-8 sm:pb-10 pt-4">
+      <footer className="relative z-20 px-5 sm:px-8 pb-safe mb-4 sm:mb-6 pt-4">
         {session.phase === 'incoming' ? (
           <div className="flex items-center justify-center gap-12 sm:gap-20">
             <div className="flex flex-col items-center gap-2">
@@ -486,7 +565,7 @@ export function CallOverlay({
               >
                 {cameraOff ? <CameraOff className="w-6 h-6" /> : <Camera className="w-6 h-6" />}
               </button>
-            ) : !isVideo ? (
+            ) : !isVideo && !isUserScreenShareMode ? (
               <button
                 type="button"
                 onClick={onUpgradeToVideo}
@@ -510,11 +589,7 @@ export function CallOverlay({
               </button>
             )}
 
-            {isVideo &&
-              canShowScreenShareButton(
-                isUserScreenShareMode ? 'user_screen_share' : isAdminCallView ? 'admin_camera' : 'standard_video',
-                supportsScreenShare
-              ) && (
+            {canShowScreenShareButton(mediaRole, supportsScreenShare) && (
               <button
                 type="button"
                 onClick={onToggleScreenShare}
@@ -528,15 +603,17 @@ export function CallOverlay({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onEnd}
-              className="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 active:scale-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer"
-              aria-label={t.endCall}
-              title={t.endCall}
-            >
-              <PhoneOff className="w-7 h-7" />
-            </button>
+            {showEndCallButton && (
+              <button
+                type="button"
+                onClick={onEnd}
+                className="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 active:scale-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer"
+                aria-label={t.endCall}
+                title={t.endCall}
+              >
+                <PhoneOff className="w-7 h-7" />
+              </button>
+            )}
           </div>
         )}
       </footer>

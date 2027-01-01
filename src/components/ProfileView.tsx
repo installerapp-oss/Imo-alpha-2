@@ -84,6 +84,7 @@ import {
   updateUserSettings,
 } from '../lib/firestoreStore';
 import { formatBytesCompact } from '../lib/linkPreview';
+import { getPublicAppOrigin, getReleaseApkUrl, resolveMediaUrl } from '../lib/native';
 import { DECORATION_FRAMES, formatImoId } from '../lib/profileHelpers';
 import { Avatar } from './Avatar';
 import { LiveQrModal } from './LiveQrModal';
@@ -158,6 +159,7 @@ interface ProfileViewProps {
   onAddAnotherAccount: () => void;
   onRemoveSavedAccount: (userId: string) => void;
   onJoinVoiceRoom: (roomCode: string, callType: 'audio' | 'video') => void;
+  onScanAddQr?: (rawPayload: string) => void | Promise<void>;
   onSignOut: () => void;
   onNotify: (message: string) => void;
   onClose?: () => void;
@@ -181,6 +183,7 @@ export function ProfileView({
   onAddAnotherAccount,
   onRemoveSavedAccount,
   onJoinVoiceRoom,
+  onScanAddQr,
   onSignOut,
   onNotify,
   onClose,
@@ -188,7 +191,8 @@ export function ProfileView({
   const bn = language === 'bn';
   const dark = settings.theme === 'dark';
   const imoId = formatImoId(me.id, me.imoId);
-  const personalInviteUrl = `${window.location.origin}/?call=${encodeURIComponent(me.phone)}`;
+  const personalInviteUrl = `${getPublicAppOrigin()}/?add=${encodeURIComponent(me.id)}`;
+  const releaseApkUrl = getReleaseApkUrl();
   const activeFrame = DECORATION_FRAMES.find((f) => f.id === me.decorationFrame);
 
   const [panel, setPanel] = useState<ProfilePanel>('main');
@@ -282,7 +286,7 @@ export function ProfileView({
           reader.readAsDataURL(file);
         });
         const uploaded = await api.uploadDataUrl(dataUrl, file.name);
-        avatarUrl = uploaded.url;
+        avatarUrl = resolveMediaUrl(uploaded.url);
       } catch {
         // Fallback: store a compact 320px compressed JPEG directly so uploads succeed even without VITE_SERVER_URL
         avatarUrl = await compressImageToDataUrl(file, { maxDimension: 320, quality: 0.78 });
@@ -682,7 +686,7 @@ export function ProfileView({
         />
 
         {/* Top Header */}
-        <header className={`shrink-0 h-[56px] px-2 flex items-center justify-between pt-safe ${headerCls}`}>
+        <header className={`shrink-0 min-h-[56px] px-2 flex items-center justify-between pt-safe ${headerCls}`}>
           <div className="flex items-center gap-1 min-w-0">
             <button
               type="button"
@@ -1606,7 +1610,7 @@ export function ProfileView({
 
       {shareSheetOpen && (
         <ShareImoSheet
-          inviteUrl={personalInviteUrl}
+          inviteUrl={releaseApkUrl}
           tokens={tokens}
           onClose={() => setShareSheetOpen(false)}
           onCopy={(t, l) => void handleCopy(t, l)}
@@ -1620,6 +1624,7 @@ export function ProfileView({
         dark={dark}
         isDemoPreview={isDemoPreview}
         onClose={() => setMyQrOpen(false)}
+        onScanAddQr={onScanAddQr}
         onOpenLiveQr={() => {
           setMyQrOpen(false);
           setQrOpen(true);

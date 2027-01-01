@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getInitials } from '../lib/api';
+import { resolveMediaUrl } from '../lib/native';
 
 interface AvatarProps {
   name: string;
@@ -35,15 +36,16 @@ export function Avatar({
   className = '',
 }: AvatarProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = Boolean(imageUrl && failedUrl !== imageUrl);
+  const resolvedUrl = imageUrl ? resolveMediaUrl(imageUrl) : '';
+  const showImage = Boolean(resolvedUrl && failedUrl !== resolvedUrl);
 
   return (
     <div className={`relative inline-flex shrink-0 select-none ${className}`}>
       {showImage ? (
         <img
-          src={imageUrl}
+          src={resolvedUrl}
           alt={name}
-          onError={() => setFailedUrl(imageUrl || null)}
+          onError={() => setFailedUrl(resolvedUrl || null)}
           className={`${SIZE_CLASSES[size]} rounded-full object-cover bg-slate-200`}
         />
       ) : (
